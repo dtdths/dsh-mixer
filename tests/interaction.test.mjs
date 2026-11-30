@@ -852,6 +852,59 @@ test('interaction: dragging a divider writes proportional weights, clamped at 38
   assert.equal(ui.document.body.style.userSelect, '')
 })
 
+/**
+ * Arm a divider drag and hand back the elements plus a pointer dispatcher. The track
+ * needs a width because jsdom reports no layout and the drag math reads `scrollWidth`.
+ */
+async function armDivider() {
+  const ui = await mountTwo()
+  const { act, window } = ui
+  const track = ui.$('[data-mixer-track]')
+  Object.defineProperty(track, 'scrollWidth', { value: 1000, configurable: true })
+  const handle = ui.$('[data-mixer-resizer="s1|s2"]')
+  const pointer = (type, extra = {}) => handle.dispatchEvent(new window.MouseEvent(type, {
+    bubbles: true, cancelable: true, clientX: 500, ...extra,
+  }))
+  return { ui, act, window, handle, pointer }
+}
+
+test('interaction: leaving the mixer mid-drag restores text selection (§5.4)', async () => {
+  const { ui, act, pointer } = await armDivider()
+  act(() => { pointer('pointerdown') })
+  assert.equal(ui.document.body.style.userSelect, 'none', 'the drag must block selection while it lasts')
+
+  /* Switching to 常规视图 unmounts the panel. React never delivers pointerup to a
+     removed element, so the drag must not own the body style from inside the handler. */
+  act(() => { ui.root.render(null) })
+  assert.equal(ui.document.body.style.userSelect, '', 'a panel swapped out mid-drag must not leave the page unselectable')
+
+  /* …and coming back is still selectable. */
+  ui.draw({ board: { channels: ['s1', 's2'], weights: {} }, list, status, workspaces })
+  assert.equal(ui.document.body.style.userSelect, '')
+})
+
+test('interaction: a divider drag released away from the handle restores text selection (§5.4)', async () => {
+  const { ui, act, window, pointer } = await armDivider()
+  act(() => { pointer('pointerdown') })
+  assert.equal(ui.document.body.style.userSelect, 'none')
+
+  /* A release the grab band never receives (the pointer left the page, the browser
+     dropped the capture, or the window lost focus). jsdom has no pointer capture, so
+     this is exactly the lost-pointerup path a real browser can take too. */
+  act(() => {
+    ui.document.body.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 500 }))
+  })
+  assert.equal(ui.document.body.style.userSelect, '', 'a release outside the handle must still end the drag')
+})
+
+test('interaction: only the primary button starts a divider drag (§5.4)', async () => {
+  const { ui, act, pointer } = await armDivider()
+  /* A right-click opens the context menu on pointerdown; arming the drag there would
+     leave the page in `user-select: none` when the menu swallows the pointerup. */
+  act(() => { pointer('pointerdown', { button: 2 }) })
+  assert.equal(ui.document.body.style.userSelect, '')
+})
+
 test('interaction: a channel head drags with the sidebar\'s own payload (§5.4b)', async () => {
   const ui = await mountTwo()
   const { act, window } = ui

@@ -1964,6 +1964,10 @@ window.__ModuleLoader__.load({
       const drag = useRef(null)
 
       const onPointerDown = (event) => {
+        /* A resize handle is a primary-button gesture. A right click opens the context
+           menu on pointerdown, and that menu can swallow the pointerup; arming the
+           drag there would leave the page in `user-select: none`. */
+        if (event.button !== 0 || drag.current !== null) return
         const track = trackRef.current
         if (track === null) return
         drag.current = {
@@ -1977,8 +1981,6 @@ window.__ModuleLoader__.load({
         }
         setDragging(true)
         event.currentTarget.setPointerCapture(event.pointerId)
-        /* Keep the pointer from selecting transcript text while dragging. */
-        document.body.style.userSelect = 'none'
         event.preventDefault()
       }
 
@@ -1989,15 +1991,35 @@ window.__ModuleLoader__.load({
         onResize(before, next.beforeWeight, after, next.afterWeight)
       }
 
-      const endDrag = (event) => {
+      const endDrag = () => {
         if (drag.current === null) return
         drag.current = null
         setDragging(false)
-        document.body.style.userSelect = ''
-        if (event !== undefined && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId)
-        }
       }
+
+      /* `user-select: none` belongs to the drag, so an effect owns it instead of the
+         handlers: the cleanup then runs even when the panel is unmounted mid-drag
+         (常规视图, a pruned channel, solo), where React never delivers pointerup to
+         the removed band. The window-level listeners cover the other half — a release
+         the band never receives (pointer left the page, capture dropped, window
+         blurred). Either miss used to leave `body{user-select:none}` behind, which
+         kills text selection everywhere until the page is reloaded (spec §5.4). */
+      useEffect(() => {
+        if (!dragging) return undefined
+        const body = document.body
+        const previous = body.style.userSelect
+        body.style.userSelect = 'none'
+        const end = () => endDrag()
+        window.addEventListener('pointerup', end, true)
+        window.addEventListener('pointercancel', end, true)
+        window.addEventListener('blur', end)
+        return () => {
+          window.removeEventListener('pointerup', end, true)
+          window.removeEventListener('pointercancel', end, true)
+          window.removeEventListener('blur', end)
+          body.style.userSelect = previous
+        }
+      }, [dragging])
 
       return h('div', {
         style: CSS.resizer,

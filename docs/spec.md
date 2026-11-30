@@ -310,7 +310,8 @@ renderFactorySlot('conversation.content', input, { slots: { views: Views } })
   - 拖拽是**按比例**的：`dW = (dx / 内容宽) × 总权重`，且在 `pointerdown` 时快照基准，避免重渲染让分界线追着指针跑；
   - **必须夹紧**：任一侧都不得低于 `MIN_PANE_W`，即 `floor = 总权重 × (380 / 内容宽)`；
   - 抓取带上加 `touch-action: none`，拖动期间给 `body` 设 `user-select: none`（否则会选中对话文字）；
-  - 用 `setPointerCapture`，`pointerup` / `pointercancel` 都要收尾并恢复 `user-select`。
+  - 用 `setPointerCapture`，`pointerup` / `pointercancel` 都要收尾并恢复 `user-select`；
+  - **恢复不能只挂在抓取带自己的 `pointerup` 上**（2026-11-30 真机 bug：来回切换调音台/常规视图后整页选不中文字，只能刷新）：面板切走（常规视图 / 归档 / solo）时 React 不会给已卸载的元素派发 `pointerup`，拖动中断（指针离开页面、捕获丢失、窗口失焦）也可能永远收不到。实现改为**由一个 effect 拥有** `user-select: none` —— 卸载时 cleanup 必定恢复；拖动期间同时在 `window` 上监听 `pointerup` / `pointercancel` / `blur` 兜底；非主键（右键菜单会在 pointerdown 就弹出并可能吞掉 pointerup）不启动拖动。`tests/interaction.test.mjs` 钉住「拖动中切走」与「释放落在抓取带之外」两条。
 
   ⚠️ 手工调宽与"最小宽 + 横向滚动"是**互补**的：调宽改的是相对比例，总宽超出时仍然横向滚动。
   ✅ **宽度要记住**（用户 2026-10-15 决定，此前标"待定"的那条）：权重与通道集合写进同一份持久化状态（§4.1），拖完即写；刷新后每格的相对宽比不变。解析防御式、`×` 移出时保留、归档时清理 —— 细则见 §4.1。
